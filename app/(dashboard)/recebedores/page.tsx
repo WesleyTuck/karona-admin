@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   api,
+  type AdminFailedPayoutsOverview,
   type AdminRecipientRow,
   type AdminRecipientsOverview,
   type AdminWithdrawalsOverview,
@@ -81,6 +82,111 @@ function SummaryCard({
       <p className="mt-3 text-2xl font-bold text-slate-800">{value}</p>
       {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
     </div>
+  );
+}
+
+const SOURCE_LABEL = {
+  documentacao: "Documentação AppMax",
+  observado: "Observado em produção",
+  karona: "Regra do Karona",
+} as const;
+
+/**
+ * Repasses que o job do Karona não conseguiu concluir (status FAILED), com a
+ * mensagem exata gravada e o que ela significa/o que fazer.
+ */
+function FailedPayoutsSection() {
+  const [data, setData] = useState<AdminFailedPayoutsOverview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .get<AdminFailedPayoutsOverview>("/admin/recipients/failed-payouts")
+      .then((res) => alive && setData(res))
+      .catch(
+        (e: unknown) =>
+          alive &&
+          setError(e instanceof Error ? e.message : "Erro ao carregar os repasses com falha"),
+      );
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  return (
+    <section className="mt-10">
+      <h2 className="text-lg font-semibold text-slate-800 mb-1">Repasses com falha</h2>
+      <p className="text-sm text-slate-500 mb-4">
+        Corridas pagas pela AppMax cujo repasse ao motorista não foi concluído. A mensagem original
+        é a que o Karona gravou ao falhar; a explicação segue a documentação da AppMax.
+      </p>
+
+      {error && (
+        <div className="mb-4 flex items-center gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+          <AlertCircle size={16} /> {error}
+        </div>
+      )}
+
+      {data &&
+        (data.payouts.length === 0 ? (
+          <p className="text-sm text-slate-400">Nenhum repasse com falha no momento.</p>
+        ) : (
+          <>
+            <p className="mb-3 text-sm text-slate-600">
+              <span className="font-semibold text-red-600">{brl(data.totals.amount)}</span> em{" "}
+              {data.totals.count} repasse{data.totals.count === 1 ? "" : "s"}
+              {data.payouts.length < data.totals.count
+                ? ` (exibindo os ${data.payouts.length} mais recentes)`
+                : ""}
+            </p>
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">Última tentativa</th>
+                    <th className="px-4 py-3">Motorista</th>
+                    <th className="px-4 py-3 text-right">Líquido</th>
+                    <th className="px-4 py-3 text-right">Tentativas</th>
+                    <th className="px-4 py-3">Motivo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.payouts.map((p) => (
+                    <tr key={p.tripId} className="align-top">
+                      <td className="px-4 py-3 whitespace-nowrap">{fmtDateTime(p.updatedAt)}</td>
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-slate-800">{p.driver?.name ?? "—"}</div>
+                        <div className="text-xs text-slate-400">{p.driver?.email ?? ""}</div>
+                        <div className="text-xs text-slate-400">Corrida {p.tripId}</div>
+                      </td>
+                      <td className="px-4 py-3 text-right font-medium">{brl(p.netAmount)}</td>
+                      <td className="px-4 py-3 text-right">{p.attempts}</td>
+                      <td className="px-4 py-3 max-w-xl">
+                        <div className="font-medium text-red-700">{p.failure.title}</div>
+                        <div className="mt-1 text-slate-600">{p.failure.guidance}</div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">
+                            {SOURCE_LABEL[p.failure.source]}
+                          </span>
+                          {p.failure.retryable && (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">
+                              Tenta de novo sozinho
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-2 break-words rounded bg-slate-50 p-2 font-mono text-xs text-slate-500">
+                          {p.lastError ?? "(sem mensagem)"}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ))}
+    </section>
   );
 }
 
@@ -570,6 +676,8 @@ function RecipientsContent() {
             Karona ainda deve ao motorista pelos pagamentos feitos na AppMax, e nada tem a ver
             com o saldo que já está na conta dele lá.
           </p>
+
+          <FailedPayoutsSection />
 
           <WithdrawalsSection />
         </>

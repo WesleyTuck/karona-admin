@@ -250,6 +250,33 @@ export interface AdminWithdrawalsOverview {
   withdrawals: AdminWithdrawalRow[];
 }
 
+/** Repasses FAILED (AppMax) com a mensagem de falha: GET /admin/recipients/failed-payouts. */
+export interface AdminFailedPayoutRow {
+  tripId: string;
+  driver: { id: string; name: string; email: string } | null;
+  netAmount: number;
+  grossAmount: number;
+  attempts: number;
+  /** Mensagem exatamente como o job de repasse gravou. */
+  lastError: string | null;
+  appmaxWithdrawId: number | null;
+  failure: {
+    kind: string;
+    title: string;
+    guidance: string;
+    /** A varredura ainda tenta de novo sozinha. */
+    retryable: boolean;
+    source: "documentacao" | "observado" | "karona";
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminFailedPayoutsOverview {
+  totals: { count: number; amount: number };
+  payouts: AdminFailedPayoutRow[];
+}
+
 export type UpdateOnDemandSettingsPayload = Omit<
   OnDemandSettings,
   "updatedAt" | "updatedByAdminEmail"
