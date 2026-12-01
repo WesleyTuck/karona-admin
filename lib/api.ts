@@ -137,10 +137,6 @@ export interface DriverVerification {
 export interface PlatformFinancialSettings {
   commissionPercent: number;
   pixGatewayFeePercent: number;
-  withdrawFee: number;
-  minimumWithdrawAmount: number;
-  /** Saque especial: a partir deste saldo disponível o motorista saca sem pagar a taxa. */
-  specialWithdrawMinimum: number;
   updatedAt: string;
   updatedByAdminEmail: string | null;
 }
@@ -223,31 +219,6 @@ export interface AdminRecipientsOverview {
     failedPayoutsCount: number;
   };
   recipients: AdminRecipientRow[];
-}
-
-/** Saques dos motoristas na AppMax: GET /admin/recipients/withdrawals. */
-export interface AdminWithdrawalRow {
-  id: string;
-  type: "REGULAR" | "SPECIAL";
-  driver: { id: string; name: string; email: string };
-  amount: number;
-  status: string | null;
-  net: number | null;
-  fee: number;
-  feeToReimburse: number;
-  reimbursedAt: string | null;
-  createdAt: string;
-}
-
-export interface AdminWithdrawalsOverview {
-  totals: {
-    count: number;
-    specialCount: number;
-    feeToReimburseAmount: number;
-    feeToReimburseCount: number;
-    reimbursedAmount: number;
-  };
-  withdrawals: AdminWithdrawalRow[];
 }
 
 /** Repasses FAILED (AppMax) com a mensagem de falha: GET /admin/recipients/failed-payouts. */

@@ -11,12 +11,6 @@ import AccessGuard from "@/components/access-guard";
 const schema = z.object({
   commissionPercent: z.coerce.number().min(0, "Mínimo 0%").max(100, "Máximo 100%"),
   pixGatewayFeePercent: z.coerce.number().min(0, "Mínimo 0%").max(100, "Máximo 100%"),
-  withdrawFee: z.coerce.number().min(0, "Não pode ser negativo"),
-  minimumWithdrawAmount: z.coerce.number().min(0, "Não pode ser negativo"),
-  specialWithdrawMinimum: z.coerce.number().min(0, "Não pode ser negativo"),
-}).refine((v) => v.specialWithdrawMinimum >= v.minimumWithdrawAmount, {
-  path: ["specialWithdrawMinimum"],
-  message: "Não pode ser menor que o valor mínimo de saque",
 });
 
 type FormInput = z.input<typeof schema>;
@@ -105,7 +99,7 @@ function ConfiguracoesContent() {
         <h1 className="text-2xl font-bold text-slate-800">Configurações Financeiras</h1>
       </div>
       <p className="text-slate-500 text-sm mb-2">
-        Regras de comissão e saque aplicadas em toda a plataforma.
+        Regras de comissão aplicadas em toda a plataforma.
       </p>
       {settings.updatedByAdminEmail && (
         <p className="text-xs text-slate-400 mb-8">
@@ -143,48 +137,6 @@ function ConfiguracoesContent() {
           />
           {errors.pixGatewayFeePercent && (
             <p className={errorClass}>{errors.pixGatewayFeePercent.message}</p>
-          )}
-        </div>
-
-        <div>
-          <label className={labelClass}>
-            Taxa de saque <span className={hintClass}>(R$ cobrado após o saque gratuito diário)</span>
-          </label>
-          <input type="number" step="0.01" {...register("withdrawFee")} className={inputClass} />
-          {errors.withdrawFee && <p className={errorClass}>{errors.withdrawFee.message}</p>}
-        </div>
-
-        <div>
-          <label className={labelClass}>
-            Valor mínimo de saque <span className={hintClass}>(R$ — saque comum: o motorista paga a taxa da AppMax)</span>
-          </label>
-          <input
-            type="number"
-            step="0.01"
-            {...register("minimumWithdrawAmount")}
-            className={inputClass}
-          />
-          {errors.minimumWithdrawAmount && (
-            <p className={errorClass}>{errors.minimumWithdrawAmount.message}</p>
-          )}
-        </div>
-
-        <div>
-          <label className={labelClass}>
-            Limite mínimo saque especial{" "}
-            <span className={hintClass}>
-              (R$ — com saldo disponível a partir deste valor o motorista saca sem pagar a taxa; o
-              Karona absorve)
-            </span>
-          </label>
-          <input
-            type="number"
-            step="0.01"
-            {...register("specialWithdrawMinimum")}
-            className={inputClass}
-          />
-          {errors.specialWithdrawMinimum && (
-            <p className={errorClass}>{errors.specialWithdrawMinimum.message}</p>
           )}
         </div>
 
