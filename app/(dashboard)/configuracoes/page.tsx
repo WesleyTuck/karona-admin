@@ -7,6 +7,7 @@ import { z } from "zod";
 import { api, type PlatformFinancialSettings, type UpdateFinancialSettingsPayload } from "@/lib/api";
 import { AlertCircle, CheckCircle2, Loader2, Save, Settings } from "lucide-react";
 import AccessGuard from "@/components/access-guard";
+import WithdrawalSettings from "@/components/withdrawal-settings";
 
 const schema = z.object({
   commissionPercent: z.coerce.number().min(0, "Mínimo 0%").max(100, "Máximo 100%"),
@@ -99,7 +100,7 @@ function ConfiguracoesContent() {
         <h1 className="text-2xl font-bold text-slate-800">Configurações Financeiras</h1>
       </div>
       <p className="text-slate-500 text-sm mb-2">
-        Regras de comissão aplicadas em toda a plataforma.
+        Regras de comissão e saque aplicadas em toda a plataforma.
       </p>
       {settings.updatedByAdminEmail && (
         <p className="text-xs text-slate-400 mb-8">
@@ -163,6 +164,7 @@ function ConfiguracoesContent() {
           {isSubmitting ? "Salvando..." : "Salvar alterações"}
         </button>
       </form>
+      <WithdrawalSettings />
     </div>
   );
 }
