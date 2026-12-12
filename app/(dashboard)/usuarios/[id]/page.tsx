@@ -2,7 +2,7 @@
 
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { api, type AdminUserItem, type UpdateAdminUserPayload } from "@/lib/api";
@@ -37,7 +37,7 @@ function EditarAdminContent({ id }: { id: string }) {
   const {
     register,
     handleSubmit,
-    watch,
+    control,
     setValue,
     reset,
     formState: { errors, isSubmitting },
@@ -58,7 +58,7 @@ function EditarAdminContent({ id }: { id: string }) {
       );
   }, [id, reset]);
 
-  const selectedPermissions = watch("permissions");
+  const selectedPermissions = useWatch({ control, name: "permissions" });
 
   function togglePermission(value: string) {
     const current = selectedPermissions ?? [];
@@ -107,10 +107,10 @@ function EditarAdminContent({ id }: { id: string }) {
   }
 
   return (
-    <div className="p-8 max-w-lg">
+    <div className="mx-auto max-w-2xl px-4 py-8 sm:px-8">
       <div className="flex items-center gap-3 mb-8">
         <button
-          onClick={() => router.push("/usuarios")}
+          aria-label="Voltar para administradores" onClick={() => router.push("/usuarios")}
           className="p-2 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
         >
           <ArrowLeft size={18} />
@@ -121,29 +121,29 @@ function EditarAdminContent({ id }: { id: string }) {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+      <form onSubmit={handleSubmit(onSubmit)} className="glass space-y-5 p-4 sm:p-6">
         <div>
-          <label className={labelClass}>Nome completo</label>
-          <input type="text" {...register("name")} className={inputClass} placeholder="João da Silva" />
+          <label htmlFor="admin-name" className={labelClass}>Nome completo</label>
+          <input id="admin-name" type="text" autoComplete="name" aria-invalid={!!errors.name} {...register("name")} className={inputClass} placeholder="João da Silva" />
           {errors.name && <p className={errorClass}>{errors.name.message}</p>}
         </div>
 
         <div>
-          <label className={labelClass}>E-mail</label>
-          <input type="email" {...register("email")} className={inputClass} placeholder="joao@rotafacil.com" />
+          <label htmlFor="admin-email" className={labelClass}>E-mail</label>
+          <input id="admin-email" type="email" autoComplete="email" aria-invalid={!!errors.email} {...register("email")} className={inputClass} placeholder="joao@rotafacil.com" />
           {errors.email && <p className={errorClass}>{errors.email.message}</p>}
         </div>
 
         <div>
-          <label className={labelClass}>
+          <label htmlFor="admin-password" className={labelClass}>
             Nova senha <span className="text-slate-400 font-normal">(opcional — deixe em branco para manter)</span>
           </label>
-          <input type="password" {...register("password")} className={inputClass} placeholder="Mínimo 6 caracteres" />
+          <input id="admin-password" type="password" autoComplete="new-password" aria-invalid={!!errors.password} {...register("password")} className={inputClass} placeholder="Mínimo 6 caracteres" />
           {errors.password && <p className={errorClass}>{errors.password.message}</p>}
         </div>
 
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-2">Permissões</label>
+        <fieldset>
+          <legend className="mb-2 text-sm font-medium text-slate-700">Permissões</legend>
           <div className="space-y-2">
             {ADMIN_PERMISSIONS.map(({ value, label, description }) => {
               const checked = selectedPermissions?.includes(value) ?? false;
@@ -170,7 +170,7 @@ function EditarAdminContent({ id }: { id: string }) {
               );
             })}
           </div>
-        </div>
+        </fieldset>
 
         {serverError && (
           <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-sm px-3 py-2 rounded-lg">
@@ -189,7 +189,7 @@ function EditarAdminContent({ id }: { id: string }) {
         <div className="flex gap-3 pt-1">
           <button
             type="button"
-            onClick={() => router.push("/usuarios")}
+            aria-label="Voltar para administradores" onClick={() => router.push("/usuarios")}
             className="flex-1 px-4 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors"
           >
             Voltar

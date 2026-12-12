@@ -1,4 +1,7 @@
+import { useSyncExternalStore } from "react";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
+const permissionsChanged = "admin-permissions-changed";
 
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -12,23 +15,36 @@ export function setToken(token: string) {
 export function clearToken() {
   localStorage.removeItem("admin_token");
   localStorage.removeItem("admin_permissions");
+  window.dispatchEvent(new Event(permissionsChanged));
 }
 
 export function setPermissions(permissions: string[]) {
   localStorage.setItem("admin_permissions", JSON.stringify(permissions));
+  window.dispatchEvent(new Event(permissionsChanged));
 }
 
-export function getPermissions(): string[] {
-  if (typeof window === "undefined") return [];
+function subscribePermissions(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(permissionsChanged, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(permissionsChanged, callback);
+  };
+}
+
+export function useAdminPermissions(): string[] | null {
+  const serialized = useSyncExternalStore(
+    subscribePermissions,
+    () => localStorage.getItem("admin_permissions") ?? "[]",
+    () => null,
+  );
+  if (serialized === null) return null;
   try {
-    return JSON.parse(localStorage.getItem("admin_permissions") ?? "[]");
+    const value: unknown = JSON.parse(serialized);
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
   } catch {
     return [];
   }
-}
-
-export function hasPermission(permission: string): boolean {
-  return getPermissions().includes(permission);
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -148,6 +164,7 @@ export type UpdateFinancialSettingsPayload = Omit<
 
 /** Parâmetros da viagem sob demanda (estilo Uber). */
 export interface OnDemandSettings {
+  timeSurcharges: { start: string; end: string; amount: number }[];
   enabled: boolean;
   baseFare: number;
   pricePerKm: number;
@@ -160,6 +177,26 @@ export interface OnDemandSettings {
   presenceTtlSeconds: number;
   updatedAt: string | null;
   updatedByAdminEmail: string | null;
+}
+
+export interface AdminAuditEvent {
+  id: string;
+  occurredAt: string;
+  actorEmail: string;
+  action: string;
+  targetId: string | null;
+  fields: string[];
+  outcome: string;
+  statusCode: number | null;
+  changes: Record<string, { before: unknown; after: unknown }> | null;
+}
+
+export interface AdminOverview {
+  administrators: number | null;
+  reviews: number | null;
+  payouts: number | null;
+  rides: { status: string; _count: { _all: number } }[] | null;
+  activity: Pick<AdminAuditEvent, "id" | "action" | "occurredAt" | "outcome">[] | null;
 }
 
 /** Recebedores da AppMax (motoristas que recebem split): GET /admin/recipients. */

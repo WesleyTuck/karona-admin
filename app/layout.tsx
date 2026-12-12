@@ -5,7 +5,7 @@ import "./globals.css";
 const geist = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Rota Fácil Admin",
+  title: "Karona Admin",
   description: "Painel de controle da plataforma",
 };
 

@@ -1,14 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { api, type OnDemandSettings, type UpdateOnDemandSettingsPayload } from "@/lib/api";
-import { AlertCircle, Car, CheckCircle2, Loader2, Save } from "lucide-react";
+import { Clock, Plus, Save, Trash2 } from "lucide-react";
+import { api, type OnDemandSettings } from "@/lib/api";
 import AccessGuard from "@/components/access-guard";
 
-const money = z.coerce.number().min(0, "Não pode ser negativo");
+const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const money = z
+  .number({ error: "Informe um valor" })
+  .min(0, "Use um valor positivo ou zero");
+const surcharge = z.object({
+  start: z.string().regex(clock, "Informe a hora inicial"),
+  end: z.string().regex(clock, "Informe a hora final"),
+  amount: money
+    .min(0.01, "Mínimo de R$ 0,01")
+    .max(10000, "Máximo de R$ 10.000"),
+});
 
 const schema = z
   .object({
@@ -17,352 +27,495 @@ const schema = z
     pricePerKm: money,
     pricePerMinute: money,
     minimumFare: money,
-    radiusKm: z.coerce.number().min(0.5, "Mínimo 0,5 km").max(50, "Máximo 50 km"),
-    offerTimeoutSeconds: z.coerce
+    radiusKm: z
       .number()
-      .int("Deve ser inteiro")
-      .min(5, "Mínimo 5 s")
-      .max(120, "Máximo 120 s"),
-    searchTimeoutSeconds: z.coerce
-      .number()
-      .int("Deve ser inteiro")
-      .min(30, "Mínimo 30 s")
-      .max(1800, "Máximo 1800 s"),
-    scheduledBufferMinutes: z.coerce
-      .number()
-      .int("Deve ser inteiro")
-      .min(0, "Não pode ser negativo")
-      .max(240, "Máximo 240 min"),
-    presenceTtlSeconds: z.coerce
-      .number()
-      .int("Deve ser inteiro")
-      .min(15, "Mínimo 15 s")
-      .max(600, "Máximo 600 s"),
+      .min(0.5, "Mínimo de 0,5 km")
+      .max(50, "Máximo de 50 km"),
+    offerTimeoutSeconds: z.number().int().min(5).max(120),
+    searchTimeoutSeconds: z.number().int().min(30).max(1800),
+    scheduledBufferMinutes: z.number().int().min(0).max(240),
+    presenceTtlSeconds: z.number().int().min(15).max(600),
+    timeSurcharges: z.array(surcharge).max(24),
   })
-  .refine((v) => v.searchTimeoutSeconds >= v.offerTimeoutSeconds, {
-    path: ["searchTimeoutSeconds"],
-    message: "Não pode ser menor que o tempo de cada motorista",
+  .superRefine((values, context) => {
+    if (values.searchTimeoutSeconds < values.offerTimeoutSeconds) {
+      context.addIssue({
+        code: "custom",
+        path: ["searchTimeoutSeconds"],
+        message: "Deve ser maior ou igual ao tempo por motorista",
+      });
+    }
+    const occupied = new Set<number>();
+    values.timeSurcharges.forEach(({ start, end, amount }, index) => {
+      if (Number(amount.toFixed(2)) !== amount) {
+        context.addIssue({
+          code: "custom",
+          path: ["timeSurcharges", index, "amount"],
+          message: "Use até duas casas decimais",
+        });
+      }
+      if (!clock.test(start) || !clock.test(end)) return;
+      const first = minutes(start);
+      const last = minutes(end);
+      if (first === last) {
+        context.addIssue({
+          code: "custom",
+          path: ["timeSurcharges", index, "end"],
+          message: "Escolha um fim diferente do início",
+        });
+        return;
+      }
+      let overlaps = false;
+      for (let minute = first; minute !== last; minute = (minute + 1) % 1440) {
+        overlaps ||= occupied.has(minute);
+        occupied.add(minute);
+      }
+      if (overlaps) {
+        context.addIssue({
+          code: "custom",
+          path: ["timeSurcharges", index, "start"],
+          message: "Esta faixa sobrepõe outra",
+        });
+      }
+    });
   });
 
-type FormInput = z.input<typeof schema>;
-type FormOutput = z.output<typeof schema>;
+type Values = z.infer<typeof schema>;
+type NumericKey = Exclude<keyof Values, "enabled" | "timeSurcharges">;
 
-function fmtDate(d: string) {
-  return new Date(d).toLocaleString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+const tariffFields = [
+  ["baseFare", "Tarifa base (R$)", "0.01"],
+  ["pricePerKm", "Valor por quilômetro (R$)", "0.01"],
+  ["pricePerMinute", "Valor por minuto (R$)", "0.01"],
+  ["minimumFare", "Tarifa mínima (R$)", "0.01"],
+] as const;
+
+const dispatchFields = [
+  [
+    "radiusKm",
+    "Raio inicial (km)",
+    "0.1",
+    "Distância para a busca pelo motorista mais próximo.",
+  ],
+  [
+    "offerTimeoutSeconds",
+    "Tempo por motorista (s)",
+    "1",
+    "Prazo individual para aceitar a corrida.",
+  ],
+  [
+    "searchTimeoutSeconds",
+    "Tempo total de busca (s)",
+    "1",
+    "Após esse prazo, o pedido expira.",
+  ],
+  [
+    "scheduledBufferMinutes",
+    "Intervalo antes de carona agendada (min)",
+    "1",
+    "Motoristas com carona próxima ficam indisponíveis.",
+  ],
+  [
+    "presenceTtlSeconds",
+    "Validade da última posição (s)",
+    "1",
+    "Define por quanto tempo a posição mantém o motorista disponível.",
+  ],
+] as const;
+
+const brl = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+const localClock = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZone: "America/Sao_Paulo",
+});
+const round = (value: number) =>
+  Math.round((value + Number.EPSILON) * 100) / 100;
+
+function minutes(time: string) {
+  const [hour, minute] = time.split(":").map(Number);
+  return hour * 60 + minute;
 }
 
-const brl = (n: number) =>
-  n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-
-const inputClass =
-  "w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent";
-const labelClass = "block text-sm font-medium text-slate-700 mb-1";
-const hintClass = "text-xs text-slate-400 font-normal";
-const errorClass = "mt-1 text-xs text-red-600";
-const sectionClass = "bg-white rounded-xl border border-slate-200 p-5 space-y-5";
-const sectionTitleClass = "text-sm font-semibold text-slate-800";
-
-function SobDemandaContent() {
-  const [settings, setSettings] = useState<OnDemandSettings | null>(null);
+function RideSettings() {
+  const [settings, setSettings] = useState<OnDemandSettings>();
   const [loadError, setLoadError] = useState("");
-  const [serverError, setServerError] = useState("");
+  const [submitError, setSubmitError] = useState("");
   const [success, setSuccess] = useState(false);
-  const [simKm, setSimKm] = useState(10);
-  const [simMin, setSimMin] = useState(20);
+  const [distance, setDistance] = useState("10");
+  const [duration, setDuration] = useState("20");
+  const [time, setTime] = useState(() => localClock.format(new Date()));
 
   const {
     register,
-    handleSubmit,
     reset,
-    watch,
-    formState: { errors, isSubmitting },
-  } = useForm<FormInput, unknown, FormOutput>({ resolver: zodResolver(schema) });
+    control,
+    handleSubmit,
+    formState: { errors, isSubmitting, isDirty },
+  } = useForm<Values>({
+    resolver: zodResolver(schema),
+    defaultValues: { timeSurcharges: [] },
+  });
+  const { fields, append, remove } = useFieldArray({
+    control,
+    name: "timeSurcharges",
+  });
+  const draft = useWatch({ control });
 
   useEffect(() => {
     api
       .get<OnDemandSettings>("/admin/settings/on-demand")
       .then((data) => {
         setSettings(data);
-        reset(data);
+        reset({ ...data, timeSurcharges: data.timeSurcharges ?? [] });
       })
-      .catch((e: unknown) =>
-        setLoadError(e instanceof Error ? e.message : "Erro ao carregar configurações"),
-      );
+      .catch((error: Error) => setLoadError(error.message));
   }, [reset]);
 
-  async function onSubmit(data: FormOutput) {
-    setServerError("");
+  async function save(values: Values) {
+    if (!settings) return;
+    setSubmitError("");
     setSuccess(false);
     try {
+      const previous = {
+        ...settings,
+        timeSurcharges: settings.timeSurcharges ?? [],
+      };
+      const changes = Object.fromEntries(
+        (Object.keys(values) as (keyof Values)[])
+          .filter(
+            (key) =>
+              JSON.stringify(values[key]) !== JSON.stringify(previous[key]),
+          )
+          .map((key) => [key, values[key]]),
+      );
       const updated = await api.patch<OnDemandSettings>(
         "/admin/settings/on-demand",
-        data as UpdateOnDemandSettingsPayload,
+        changes,
       );
       setSettings(updated);
       reset(updated);
       setSuccess(true);
-    } catch (e: unknown) {
-      setServerError(e instanceof Error ? e.message : "Erro ao salvar configurações");
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error
+          ? error.message
+          : "Erro ao salvar as configurações",
+      );
     }
   }
 
-  // Simulador: mesma fórmula do servidor (max(mínima, base + km·valor/km + min·valor/min)).
-  const base = Number(watch("baseFare")) || 0;
-  const perKm = Number(watch("pricePerKm")) || 0;
-  const perMin = Number(watch("pricePerMinute")) || 0;
-  const minimum = Number(watch("minimumFare")) || 0;
-  const subtotal = base + simKm * perKm + simMin * perMin;
-  const simPrice = Math.max(subtotal, minimum);
+  const subtotal = round(
+    round(draft.baseFare || 0) +
+      round(Math.max(0, Number(distance)) * (draft.pricePerKm || 0)) +
+      round(Math.max(0, Number(duration)) * (draft.pricePerMinute || 0)),
+  );
+  const fare = Math.max(subtotal, draft.minimumFare || 0);
+  const simulationMinute = minutes(time);
+  const active = draft.timeSurcharges?.find((rule) => {
+    if (
+      !rule?.start ||
+      !rule.end ||
+      !clock.test(rule.start) ||
+      !clock.test(rule.end)
+    )
+      return false;
+    const start = minutes(rule.start);
+    const end = minutes(rule.end);
+    return start < end
+      ? simulationMinute >= start && simulationMinute < end
+      : start > end && (simulationMinute >= start || simulationMinute < end);
+  });
+  const extra = Math.max(0, active?.amount || 0);
 
-  if (loadError) {
+  function numberField(
+    key: NumericKey,
+    label: string,
+    step: string,
+    hint?: string,
+  ) {
     return (
-      <div className="p-8">
-        <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-lg">
-          <AlertCircle size={16} />
-          {loadError}
-        </div>
-      </div>
-    );
-  }
-
-  if (!settings) {
-    return (
-      <div className="p-8 flex items-center justify-center">
-        <Loader2 size={24} className="animate-spin text-slate-400" />
+      <div key={key} className="grid content-start gap-1.5">
+        <label htmlFor={key} className="text-sm font-medium">
+          {label}
+        </label>
+        <input
+          id={key}
+          type="number"
+          min="0"
+          step={step}
+          {...register(key, { valueAsNumber: true })}
+          aria-invalid={!!errors[key]}
+          aria-describedby={`${key}-description`}
+        />
+        <p
+          id={`${key}-description`}
+          className={
+            errors[key] ? "text-xs text-red-600" : "text-xs text-slate-500"
+          }
+        >
+          {errors[key]?.message ?? hint}
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="p-8 max-w-2xl">
-      <div className="flex items-center gap-3 mb-1">
-        <Car size={22} className="text-slate-400" />
-        <h1 className="text-2xl font-bold text-slate-800">Viagem sob demanda</h1>
-      </div>
-      <p className="text-slate-500 text-sm mb-2">
-        O passageiro solicita uma corrida e os motoristas próximos recebem o alerta. O app lê estes
-        valores a cada cálculo de preço: a mudança vale na hora.
-      </p>
-      {settings.updatedByAdminEmail && settings.updatedAt ? (
-        <p className="text-xs text-slate-400 mb-8">
-          Última alteração em {fmtDate(settings.updatedAt)} por {settings.updatedByAdminEmail}
+    <div className="mx-auto max-w-[1400px] px-4 py-8 sm:px-8 lg:px-10">
+      <header className="mb-8">
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+          Viagem sob demanda
+        </h1>
+        <p className="mt-2 text-sm text-slate-500">
+          Configure tarifas e a busca por motoristas.
         </p>
-      ) : (
-        <div className="mb-8" />
+        {settings?.updatedByAdminEmail && settings.updatedAt && (
+          <p className="mt-2 text-xs text-slate-500">
+            Última alteração em{" "}
+            {new Date(settings.updatedAt).toLocaleString("pt-BR", {
+              timeZone: "America/Sao_Paulo",
+            })}{" "}
+            por {settings.updatedByAdminEmail}
+          </p>
+        )}
+      </header>
+
+      {loadError && (
+        <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-700">
+          {loadError}
+        </p>
       )}
-
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-        <div className={sectionClass}>
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input type="checkbox" {...register("enabled")} className="mt-1 h-4 w-4" />
-            <span>
-              <span className={sectionTitleClass}>Modalidade ligada</span>
-              <span className="block text-xs text-slate-500">
-                Desligada, ninguém consegue solicitar corridas sob demanda (a viagem agendada não é
-                afetada).
-              </span>
-            </span>
-          </label>
-        </div>
-
-        <div className={sectionClass}>
-          <h2 className={sectionTitleClass}>Preço</h2>
-          <p className="text-xs text-slate-500 -mt-3">
-            preço = o maior entre a tarifa mínima e (base + km × valor por km + minutos × valor por
-            minuto)
-          </p>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className={labelClass}>
-                Tarifa base <span className={hintClass}>(R$)</span>
-              </label>
-              <input type="number" step="0.01" {...register("baseFare")} className={inputClass} />
-              {errors.baseFare && <p className={errorClass}>{errors.baseFare.message}</p>}
-            </div>
-            <div>
-              <label className={labelClass}>
-                Valor por km <span className={hintClass}>(R$)</span>
-              </label>
-              <input type="number" step="0.01" {...register("pricePerKm")} className={inputClass} />
-              {errors.pricePerKm && <p className={errorClass}>{errors.pricePerKm.message}</p>}
-            </div>
-            <div>
-              <label className={labelClass}>
-                Valor por minuto <span className={hintClass}>(R$)</span>
-              </label>
+      {!settings && !loadError && (
+        <p role="status" className="text-slate-500">
+          Carregando configurações…
+        </p>
+      )}
+      {settings && (
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <form
+            noValidate
+            onSubmit={handleSubmit(save)}
+            className="grid min-w-0 gap-5"
+          >
+            <label className="glass flex items-center gap-3 p-5">
               <input
-                type="number"
-                step="0.01"
-                {...register("pricePerMinute")}
-                className={inputClass}
+                type="checkbox"
+                className="size-4"
+                {...register("enabled")}
               />
-              {errors.pricePerMinute && (
-                <p className={errorClass}>{errors.pricePerMinute.message}</p>
-              )}
-            </div>
-            <div>
-              <label className={labelClass}>
-                Tarifa mínima <span className={hintClass}>(R$)</span>
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                {...register("minimumFare")}
-                className={inputClass}
-              />
-              {errors.minimumFare && <p className={errorClass}>{errors.minimumFare.message}</p>}
-            </div>
-          </div>
-
-          <div className="rounded-lg bg-slate-50 border border-slate-200 p-4">
-            <p className="text-xs font-medium text-slate-500 mb-3">Simulador</p>
-            <div className="flex items-end gap-4 flex-wrap">
-              <div>
-                <label className="block text-xs text-slate-500 mb-1">Distância (km)</label>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.5"
-                  value={simKm}
-                  onChange={(e) => setSimKm(Number(e.target.value) || 0)}
-                  className="w-24 px-2 py-1.5 border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-500 mb-1">Tempo (min)</label>
-                <input
-                  type="number"
-                  min={0}
-                  step="1"
-                  value={simMin}
-                  onChange={(e) => setSimMin(Number(e.target.value) || 0)}
-                  className="w-24 px-2 py-1.5 border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-              <div className="ml-auto text-right">
-                <p className="text-xs text-slate-500">
-                  {simPrice > subtotal ? "Tarifa mínima aplicada" : "Preço ao passageiro"}
-                </p>
-                <p className="text-xl font-bold text-slate-800">{brl(simPrice)}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className={sectionClass}>
-          <h2 className={sectionTitleClass}>Alerta aos motoristas</h2>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className={labelClass}>
-                Raio <span className={hintClass}>(km — um motorista por vez, do mais perto)</span>
-              </label>
-              <input type="number" step="0.5" {...register("radiusKm")} className={inputClass} />
-              {errors.radiusKm && <p className={errorClass}>{errors.radiusKm.message}</p>}
-            </div>
-            <div>
-              <label className={labelClass}>
-                Tempo por motorista <span className={hintClass}>(s)</span>
-              </label>
-              <input
-                type="number"
-                step="1"
-                {...register("offerTimeoutSeconds")}
-                className={inputClass}
-              />
-              {errors.offerTimeoutSeconds && (
-                <p className={errorClass}>{errors.offerTimeoutSeconds.message}</p>
-              )}
-            </div>
-            <div className="col-span-2">
-              <label className={labelClass}>
-                Tempo total de busca{" "}
-                <span className={hintClass}>
-                  (s — passado isso o pedido expira e o valor é estornado em até 7 dias úteis)
+              <span>
+                <span className="block font-semibold">
+                  Aceitar corridas sob demanda
                 </span>
-              </label>
-              <input
-                type="number"
-                step="1"
-                {...register("searchTimeoutSeconds")}
-                className={inputClass}
-              />
-              {errors.searchTimeoutSeconds && (
-                <p className={errorClass}>{errors.searchTimeoutSeconds.message}</p>
+                <span className="text-sm text-slate-500">
+                  Controla a disponibilidade desta modalidade no aplicativo.
+                </span>
+              </span>
+            </label>
+
+            <section className="glass grid gap-4 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold">Tarifa da corrida</h2>
+                <a
+                  href="#simulador"
+                  className="text-sm text-[#ffad80] hover:underline xl:hidden"
+                >
+                  Ver simulador
+                </a>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {tariffFields.map(([key, label, step]) =>
+                  numberField(key, label, step),
+                )}
+              </div>
+            </section>
+
+            <section className="glass grid gap-4 p-5">
+              <div>
+                <h2 className="flex items-center gap-2 text-lg font-semibold">
+                  <Clock size={19} className="text-[#ff9b63]" /> Adicionais por
+                  horário
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Faixas diárias no horário de Brasília. O adicional é somado
+                  após a tarifa mínima. Uma faixa como 22:00–06:00 atravessa a
+                  meia-noite.
+                </p>
+              </div>
+              {fields.length === 0 && (
+                <p className="text-sm text-slate-500">
+                  Nenhuma faixa cadastrada.
+                </p>
+              )}
+              {fields.map((field, index) => (
+                <fieldset
+                  key={field.id}
+                  className="grid gap-3 rounded-xl border border-slate-200 px-3 pb-3 pt-1 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-start"
+                >
+                  <legend className="px-2 text-sm font-medium">
+                    Faixa {index + 1}
+                  </legend>
+                  <label className="grid gap-1 text-sm">
+                    Início
+                    <input
+                      type="time"
+                      {...register(`timeSurcharges.${index}.start`)}
+                      aria-invalid={!!errors.timeSurcharges?.[index]?.start}
+                    />
+                    {errors.timeSurcharges?.[index]?.start && (
+                      <span className="text-xs text-red-600">
+                        {errors.timeSurcharges[index]?.start?.message}
+                      </span>
+                    )}
+                  </label>
+                  <label className="grid gap-1 text-sm">
+                    Fim
+                    <input
+                      type="time"
+                      {...register(`timeSurcharges.${index}.end`)}
+                      aria-invalid={!!errors.timeSurcharges?.[index]?.end}
+                    />
+                    {errors.timeSurcharges?.[index]?.end && (
+                      <span className="text-xs text-red-600">
+                        {errors.timeSurcharges[index]?.end?.message}
+                      </span>
+                    )}
+                  </label>
+                  <label className="grid gap-1 text-sm">
+                    Adicional (R$)
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      {...register(`timeSurcharges.${index}.amount`, {
+                        valueAsNumber: true,
+                      })}
+                      aria-invalid={!!errors.timeSurcharges?.[index]?.amount}
+                    />
+                    {errors.timeSurcharges?.[index]?.amount && (
+                      <span className="text-xs text-red-600">
+                        {errors.timeSurcharges[index]?.amount?.message}
+                      </span>
+                    )}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => remove(index)}
+                    aria-label={`Remover faixa ${index + 1}`}
+                    className="flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm text-red-600 hover:bg-red-50 sm:mt-6"
+                  >
+                    <Trash2 size={16} />
+                    <span className="sm:sr-only">Remover</span>
+                  </button>
+                </fieldset>
+              ))}
+              <button
+                type="button"
+                disabled={fields.length >= 24}
+                onClick={() =>
+                  append({ start: "22:00", end: "06:00", amount: 0 })
+                }
+                className="flex min-h-10 w-fit items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium text-[#ffad80] hover:bg-slate-100 disabled:opacity-50"
+              >
+                <Plus size={16} /> Adicionar faixa
+              </button>
+            </section>
+
+            <section className="glass grid gap-4 p-5">
+              <h2 className="text-lg font-semibold">
+                Busca e disponibilidade de motoristas
+              </h2>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {dispatchFields.map(([key, label, step, hint]) =>
+                  numberField(key, label, step, hint),
+                )}
+              </div>
+            </section>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="submit"
+                disabled={isSubmitting || !isDirty}
+                className="flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                <Save size={16} />{" "}
+                {isSubmitting ? "Salvando…" : "Salvar alterações"}
+              </button>
+              {isDirty && (
+                <span className="text-sm text-slate-500">
+                  Alterações pendentes
+                </span>
+              )}
+              {submitError && (
+                <p role="alert" className="text-sm text-red-600">
+                  {submitError}
+                </p>
+              )}
+              {success && !isDirty && (
+                <p role="status" className="text-sm text-emerald-600">
+                  Configurações salvas.
+                </p>
               )}
             </div>
-          </div>
-          <p className="text-xs text-slate-500">
-            Sem motorista no raio, o alerta vai para todos os motoristas livres da cidade do
-            passageiro ao mesmo tempo.
-          </p>
+          </form>
+
+          <aside
+            id="simulador"
+            className="glass scroll-mt-24 p-5 xl:sticky xl:top-6"
+          >
+            <h2 className="text-lg font-semibold">Simulador de tarifa</h2>
+            <div className="mt-4 grid gap-3">
+              <label className="grid gap-1 text-sm">
+                Distância (km)
+                <input
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  value={distance}
+                  onChange={(event) => setDistance(event.target.value)}
+                />
+              </label>
+              <label className="grid gap-1 text-sm">
+                Duração (min)
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={duration}
+                  onChange={(event) => setDuration(event.target.value)}
+                />
+              </label>
+              <label className="grid gap-1 text-sm">
+                Horário de solicitação
+                <input
+                  type="time"
+                  value={time}
+                  onChange={(event) => setTime(event.target.value)}
+                />
+              </label>
+            </div>
+            <dl className="mt-5 grid gap-2 border-t border-slate-200 pt-4 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Tarifa calculada</dt>
+                <dd>{brl.format(fare)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Adicional</dt>
+                <dd>{brl.format(extra)}</dd>
+              </div>
+              <div className="mt-1 flex items-center justify-between">
+                <dt>Preço estimado</dt>
+                <dd className="text-xl font-semibold text-[#ffad80]">
+                  {brl.format(round(fare + extra))}
+                </dd>
+              </div>
+            </dl>
+          </aside>
         </div>
-
-        <div className={sectionClass}>
-          <h2 className={sectionTitleClass}>Motoristas</h2>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className={labelClass}>
-                Carona agendada próxima{" "}
-                <span className={hintClass}>(min — saindo antes disso, o motorista não é livre)</span>
-              </label>
-              <input
-                type="number"
-                step="1"
-                {...register("scheduledBufferMinutes")}
-                className={inputClass}
-              />
-              {errors.scheduledBufferMinutes && (
-                <p className={errorClass}>{errors.scheduledBufferMinutes.message}</p>
-              )}
-            </div>
-            <div>
-              <label className={labelClass}>
-                Validade da posição{" "}
-                <span className={hintClass}>(s — sem posição nova, deixa de estar logado)</span>
-              </label>
-              <input
-                type="number"
-                step="1"
-                {...register("presenceTtlSeconds")}
-                className={inputClass}
-              />
-              {errors.presenceTtlSeconds && (
-                <p className={errorClass}>{errors.presenceTtlSeconds.message}</p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {serverError && (
-          <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-sm px-3 py-2.5 rounded-lg">
-            <AlertCircle size={15} />
-            {serverError}
-          </div>
-        )}
-
-        {success && !serverError && (
-          <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm px-3 py-2.5 rounded-lg">
-            <CheckCircle2 size={15} />
-            Configurações salvas com sucesso.
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="flex items-center justify-center gap-2 bg-blue-600 text-white px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-60 transition-colors"
-        >
-          {isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-          {isSubmitting ? "Salvando..." : "Salvar alterações"}
-        </button>
-      </form>
+      )}
     </div>
   );
 }
@@ -370,7 +523,7 @@ function SobDemandaContent() {
 export default function SobDemandaPage() {
   return (
     <AccessGuard permission="MANAGE_SETTINGS">
-      <SobDemandaContent />
+      <RideSettings />
     </AccessGuard>
   );
 }

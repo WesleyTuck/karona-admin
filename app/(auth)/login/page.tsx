@@ -41,14 +41,14 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
+    <div className="login-shell min-h-screen flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
         {/* Brand */}
         <div className="flex items-center justify-center gap-2 mb-8">
           <div className="bg-blue-600 text-white p-2 rounded-lg">
             <MapPin size={20} />
           </div>
-          <span className="text-xl font-bold text-slate-800">Rota Fácil Admin</span>
+          <span className="text-xl font-bold text-slate-800">Karona Admin</span>
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
@@ -56,8 +56,9 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">E-mail</label>
+              <label htmlFor="login-email" className="block text-sm font-medium text-slate-700 mb-1">E-mail</label>
               <input
+                id="login-email"
                 type="email"
                 autoComplete="email"
                 {...register("email")}
@@ -70,8 +71,9 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Senha</label>
+              <label htmlFor="login-password" className="block text-sm font-medium text-slate-700 mb-1">Senha</label>
               <input
+                id="login-password"
                 type="password"
                 autoComplete="current-password"
                 {...register("password")}

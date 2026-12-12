@@ -10,8 +10,8 @@ import AccessGuard from "@/components/access-guard";
 import WithdrawalSettings from "@/components/withdrawal-settings";
 
 const schema = z.object({
-  commissionPercent: z.coerce.number().min(0, "Mínimo 0%").max(100, "Máximo 100%"),
-  pixGatewayFeePercent: z.coerce.number().min(0, "Mínimo 0%").max(100, "Máximo 100%"),
+  commissionPercent: z.number({ error: "Informe um percentual" }).min(0, "Mínimo 0%").max(100, "Máximo 100%"),
+  pixGatewayFeePercent: z.number({ error: "Informe um percentual" }).min(0, "Mínimo 0%").max(100, "Máximo 100%"),
 });
 
 type FormInput = z.input<typeof schema>;
@@ -77,7 +77,7 @@ function ConfiguracoesContent() {
   if (loadError) {
     return (
       <div className="p-8">
-        <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-lg">
+        <div className="sm:col-span-2 flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-lg">
           <AlertCircle size={16} />
           {loadError}
         </div>
@@ -111,29 +111,30 @@ function ConfiguracoesContent() {
 
       <form
         onSubmit={handleSubmit(onSubmit)}
-        className="bg-white rounded-xl border border-slate-200 p-5 space-y-5"
+        noValidate
+        className="glass grid gap-5 p-5 sm:grid-cols-2"
       >
         <div>
-          <label className={labelClass}>
+          <label htmlFor="commission-percent" className={labelClass}>
             Comissão da plataforma <span className={hintClass}>(% sobre o valor da corrida, já descontada a taxa Pix)</span>
           </label>
           <input
             type="number"
             step="0.01"
-            {...register("commissionPercent")}
+            id="commission-percent" aria-invalid={!!errors.commissionPercent} {...register("commissionPercent", { valueAsNumber: true })}
             className={inputClass}
           />
           {errors.commissionPercent && <p className={errorClass}>{errors.commissionPercent.message}</p>}
         </div>
 
         <div>
-          <label className={labelClass}>
+          <label htmlFor="pix-gateway-fee" className={labelClass}>
             Taxa do gateway Pix <span className={hintClass}>(% cobrado pelo gateway de pagamento, descontado antes do split com o motorista)</span>
           </label>
           <input
             type="number"
             step="0.01"
-            {...register("pixGatewayFeePercent")}
+            id="pix-gateway-fee" aria-invalid={!!errors.pixGatewayFeePercent} {...register("pixGatewayFeePercent", { valueAsNumber: true })}
             className={inputClass}
           />
           {errors.pixGatewayFeePercent && (
@@ -142,14 +143,14 @@ function ConfiguracoesContent() {
         </div>
 
         {serverError && (
-          <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-sm px-3 py-2.5 rounded-lg">
+          <div className="sm:col-span-2 flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-sm px-3 py-2.5 rounded-lg">
             <AlertCircle size={15} />
             {serverError}
           </div>
         )}
 
         {success && !serverError && (
-          <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm px-3 py-2.5 rounded-lg">
+          <div className="sm:col-span-2 flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm px-3 py-2.5 rounded-lg">
             <CheckCircle2 size={15} />
             Configurações salvas com sucesso.
           </div>
@@ -158,7 +159,7 @@ function ConfiguracoesContent() {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="flex items-center justify-center gap-2 bg-blue-600 text-white px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-60 transition-colors"
+          className="sm:col-span-2 w-fit flex items-center justify-center gap-2 bg-blue-600 text-white px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-60 transition-colors"
         >
           {isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
           {isSubmitting ? "Salvando..." : "Salvar alterações"}

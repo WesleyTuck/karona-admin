@@ -1,8 +1,49 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  color-scheme: dark;
+  --background: #141416;
+  --foreground: #f5efeb;
+  --surface: #232225;
+  --line: #373438;
+  --accent: #fb813e;
+}
+
+@theme {
+  --color-slate-50: #19191b;
+  --color-slate-100: #252427;
+  --color-slate-200: #373438;
+  --color-slate-300: #4c484e;
+  --color-slate-400: #9f989e;
+  --color-slate-500: #aaa3a8;
+  --color-slate-600: #bbb4b9;
+  --color-slate-700: #dbd2d6;
+  --color-slate-800: #f5efeb;
+  --color-slate-900: #fff8f4;
+  --color-blue-50: #39271f;
+  --color-blue-100: #492c1e;
+  --color-blue-200: #70432e;
+  --color-blue-300: #975839;
+  --color-blue-400: #fb9b61;
+  --color-blue-500: #f18445;
+  --color-blue-600: #bd4717;
+  --color-blue-700: #a73a10;
+  --color-blue-800: #ffad80;
+  --color-red-50: #3a2225;
+  --color-red-100: #47282b;
+  --color-red-200: #6a373d;
+  --color-red-600: #ff9a9b;
+  --color-red-700: #ffadad;
+  --color-emerald-50: #1d352c;
+  --color-emerald-100: #243e33;
+  --color-emerald-200: #36594a;
+  --color-emerald-600: #86d9ad;
+  --color-emerald-700: #91e5b8;
+  --color-amber-50: #392d1c;
+  --color-amber-100: #49391e;
+  --color-amber-200: #655034;
+  --color-amber-700: #f8ca77;
+  --color-amber-800: #fbd491;
 }
 
 @theme inline {
@@ -17,3 +58,41 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
+
+.admin-shell, .login-shell {
+  background: radial-gradient(ellipse at 95% 0%, #41271e 0%, transparent 34%), var(--background);
+}
+
+.glass, .admin-shell .bg-white, .login-shell .bg-white {
+  background: rgb(35 34 37 / .87);
+  backdrop-filter: blur(18px);
+}
+
+.glass {
+  border: 1px solid var(--line);
+  border-radius: 1.15rem;
+}
+
+.admin-sidebar {
+  background: rgb(24 23 25 / .9);
+  backdrop-filter: blur(20px);
+}
+
+.admin-shell input:not([type=checkbox], [type=radio]),
+.admin-shell select, .admin-shell textarea, .login-shell input {
+  min-height: 2.65rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: #19181b;
+  color: var(--foreground);
+  padding-inline: .75rem;
+}
+
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+::selection { background: #8b4225; color: white; }

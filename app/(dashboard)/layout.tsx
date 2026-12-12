@@ -13,9 +13,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [router]);
 
   return (
-    <div className="flex h-full min-h-screen">
+    <div className="admin-shell flex min-h-screen flex-col lg:flex-row">
       <Sidebar />
-      <main className="flex-1 overflow-auto bg-slate-50">{children}</main>
+      <main className="min-w-0 flex-1 overflow-x-auto">{children}</main>
     </div>
   );
 }

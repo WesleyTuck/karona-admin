@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { hasPermission } from "@/lib/api";
+import { useAdminPermissions } from "@/lib/api";
 import { Loader2, ShieldOff } from "lucide-react";
 
 interface Props {
@@ -10,13 +9,9 @@ interface Props {
 }
 
 export default function AccessGuard({ permission, children }: Props) {
-  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const allowed = useAdminPermissions()?.includes(permission);
 
-  useEffect(() => {
-    setAllowed(hasPermission(permission));
-  }, [permission]);
-
-  if (allowed === null) {
+  if (allowed === undefined) {
     return (
       <div className="flex items-center justify-center py-20">
         <Loader2 className="animate-spin text-slate-400" size={32} />
